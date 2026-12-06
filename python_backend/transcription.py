@@ -8,6 +8,72 @@ from .paths import get_resource_dir
 
 warnings.filterwarnings("ignore", message=".*Triton.*")
 
+_DLL_DIR_HANDLES: List[Any] = []
+
+
+def _register_cuda_dll_directories() -> List[str]:
+    """Registra rutas de DLLs CUDA (portable, torch/lib, nvidia/*, ctranslate2) en Windows."""
+    if sys.platform != "win32":
+        return []
+
+    candidates: List[Path] = []
+    try:
+        base_dir = get_resource_dir()
+        candidates.extend([base_dir, base_dir / "ctranslate2"])
+    except Exception:
+        pass
+
+    exe_dir = Path(sys.executable).parent
+    candidates.extend([exe_dir, exe_dir / "ctranslate2"])
+
+    try:
+        import site
+        sp_roots: List[str] = []
+        if hasattr(site, "getsitepackages"):
+            sp_roots.extend(site.getsitepackages() or [])
+        if hasattr(site, "getusersitepackages"):
+            usp = site.getusersitepackages()
+            if usp:
+                sp_roots.append(usp)
+        for root_str in sp_roots:
+            sp = Path(root_str)
+            candidates.extend([
+                sp / "torch" / "lib",
+                sp / "ctranslate2",
+                sp / "nvidia" / "cublas" / "bin",
+                sp / "nvidia" / "cudnn" / "bin",
+                sp / "nvidia" / "cuda_runtime" / "bin",
+            ])
+    except Exception:
+        pass
+
+    registered: List[str] = []
+    seen = set()
+    current_path = os.environ.get("PATH", "")
+    path_parts = [p for p in current_path.split(os.pathsep) if p]
+
+    for cand in candidates:
+        try:
+            resolved = str(cand.resolve())
+        except Exception:
+            resolved = str(cand)
+        key = resolved.lower()
+        if key in seen or not cand.is_dir():
+            continue
+        seen.add(key)
+        try:
+            handle = os.add_dll_directory(resolved)
+            _DLL_DIR_HANDLES.append(handle)
+            registered.append(resolved)
+        except Exception:
+            pass
+        if resolved not in path_parts:
+            path_parts.insert(0, resolved)
+
+    if path_parts:
+        os.environ["PATH"] = os.pathsep.join(path_parts)
+    return registered
+
 
 WHISPER_SPECS = {
     "tiny": {"vram": "~0.5 GB", "desc": "Ultrarrápido y mínimo consumo de memoria", "recommended": False},
@@ -121,95 +187,86 @@ def transcribe_local(
         except Exception:
             pass
 
-    # Ensure portable DLL paths (ctranslate2, cublas) are registered in Windows
-    if sys.platform == "win32":
+    # Ensure portable & site-packages CUDA DLL paths (torch/lib, nvidia/*, ctranslate2) are registered in Windows
+    _register_cuda_dll_directories()
+
+    def _run_attempt(attempt_device: str, attempt_compute: str) -> Dict[str, Any]:
+        model = None
+        segments_gen = None
         try:
-            base_dir = get_resource_dir()
-            for cand in [base_dir, base_dir / "ctranslate2", Path(sys.executable).parent, Path(sys.executable).parent / "ctranslate2"]:
-                if cand.is_dir():
-                    try:
-                        os.add_dll_directory(str(cand))
-                    except Exception:
-                        pass
-        except Exception:
-            pass
+            model = WhisperModel(model_name, device=attempt_device, compute_type=attempt_compute)
 
-    model = None
-    segments_gen = None
-
-    try:
-        try:
-            model = WhisperModel(model_name, device=device, compute_type=compute_type)
-        except Exception as cuda_err:
-            if device == "cuda":
-                err_msg = f"[ALERTA] No se pudo inicializar Whisper en GPU CUDA ({cuda_err}). Cambiando automáticamente a modo CPU (int8)..."
-                print(err_msg)
-                log_buffer.push(err_msg)
-                device = "cpu"
-                compute_type = "int8"
-                model = WhisperModel(model_name, device=device, compute_type=compute_type)
-            else:
-                raise cuda_err
-
-        if is_cancelled and is_cancelled():
-            _free_resources(model, segments_gen)
-            raise InterruptedError("Transcripción cancelada por el usuario.")
-
-        segments_gen, info = model.transcribe(
-            audio_path,
-            language="es",
-            initial_prompt=gamer_initial_prompt,
-            word_timestamps=True,
-            vad_filter=True,
-            vad_parameters=dict(min_silence_duration_ms=500),
-        )
-
-        total_duration = float(info.duration) if info and info.duration else 1.0
-        segments = []
-        words = []
-
-        for seg in segments_gen:
             if is_cancelled and is_cancelled():
-                _free_resources(model, segments_gen)
                 raise InterruptedError("Transcripción cancelada por el usuario.")
 
+            segments_gen, info = model.transcribe(
+                audio_path,
+                language="es",
+                initial_prompt=gamer_initial_prompt,
+                word_timestamps=True,
+                vad_filter=True,
+                vad_parameters=dict(min_silence_duration_ms=500),
+            )
+
+            total_duration = float(info.duration) if info and info.duration else 1.0
+            segments = []
+            words = []
+
+            for seg in segments_gen:
+                if is_cancelled and is_cancelled():
+                    raise InterruptedError("Transcripción cancelada por el usuario.")
+
+                if progress_callback:
+                    pct = min(99, max(5, int((float(seg.end) / total_duration) * 100)))
+                    try:
+                        progress_callback(pct)
+                    except Exception:
+                        pass
+
+                segments.append({
+                    "start": float(seg.start),
+                    "end": float(seg.end),
+                    "speaker": "S1",
+                    "text": str(seg.text).strip()
+                })
+
+                if getattr(seg, "words", None):
+                    for w in seg.words:
+                        words.append({
+                            "text": str(w.word).strip(),
+                            "start": float(w.start),
+                            "end": float(w.end),
+                            "speaker": "S1"
+                        })
+
             if progress_callback:
-                pct = min(99, max(5, int((float(seg.end) / total_duration) * 100)))
                 try:
-                    progress_callback(pct)
+                    progress_callback(100)
                 except Exception:
                     pass
 
-            segments.append({
-                "start": float(seg.start),
-                "end": float(seg.end),
-                "speaker": "S1",
-                "text": str(seg.text).strip()
-            })
+            return {
+                "language": getattr(info, "language", "es") or "es",
+                "duration": total_duration,
+                "speakers": ["S1"],
+                "words": words,
+                "segments": segments
+            }
+        finally:
+            _free_resources(model, segments_gen)
 
-            if getattr(seg, "words", None):
-                for w in seg.words:
-                    words.append({
-                        "text": str(w.word).strip(),
-                        "start": float(w.start),
-                        "end": float(w.end),
-                        "speaker": "S1"
-                    })
-
-        if progress_callback:
-            try:
-                progress_callback(100)
-            except Exception:
-                pass
-
-        result = {
-            "language": getattr(info, "language", "es") or "es",
-            "duration": total_duration,
-            "speakers": ["S1"],
-            "words": words,
-            "segments": segments
-        }
-        return result
+    try:
+        try:
+            return _run_attempt(device, compute_type)
+        except InterruptedError:
+            raise
+        except Exception as cuda_err:
+            if device == "cuda":
+                err_msg = f"[ALERTA] No se pudo ejecutar Whisper en GPU CUDA ({cuda_err}). Cambiando automáticamente a modo CPU (int8)..."
+                print(err_msg)
+                log_buffer.push(err_msg)
+                return _run_attempt("cpu", "int8")
+            raise cuda_err
 
     except InterruptedError:
         print("[CANCELADO] Transcripcion con faster-whisper cancelada y VRAM liberada inmediatamente.")
@@ -217,6 +274,4 @@ def transcribe_local(
     except Exception as e:
         print(f"[ERROR] Error en faster-whisper: {e}")
         raise
-    finally:
-        _free_resources(model, segments_gen)
 

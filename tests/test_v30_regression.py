@@ -454,5 +454,57 @@ class TestPlan40VbrAndBitrate(unittest.TestCase):
             self.assertEqual(info.get("height"), 1920)
 
 
+class TestPlan41WhisperCudaFallback(unittest.TestCase):
+    """TDD Plan 41: registro DLLs CUDA en Windows y fallback CPU en transcribe()."""
+
+    def test_register_cuda_dll_directories_handles_site_packages_safely(self):
+        from python_backend.transcription import _register_cuda_dll_directories
+        registered = _register_cuda_dll_directories()
+        self.assertIsInstance(registered, list)
+
+    def test_transcribe_local_falls_back_to_cpu_when_cuda_fails_during_transcribe(self):
+        from python_backend.transcription import transcribe_local
+
+        calls = []
+
+        class FakeWord:
+            word = "hola"
+            start = 0.0
+            end = 0.5
+
+        class FakeSeg:
+            start = 0.0
+            end = 1.0
+            text = "hola"
+            words = [FakeWord()]
+
+        class FakeInfo:
+            duration = 1.0
+            language = "es"
+
+        class FakeWhisperModel:
+            def __init__(self, model_name, device="cpu", compute_type="int8"):
+                self.device = device
+                self.compute_type = compute_type
+                calls.append((model_name, device, compute_type))
+
+            def transcribe(self, *_args, **_kwargs):
+                if self.device == "cuda":
+                    raise RuntimeError("Library cublas64_12.dll is not found or cannot be loaded")
+                return [FakeSeg()], FakeInfo()
+
+        fake_ctranslate2 = MagicMock()
+        fake_ctranslate2.get_cuda_device_count.return_value = 1
+        fake_fw = MagicMock()
+        fake_fw.WhisperModel = FakeWhisperModel
+
+        with patch.dict(sys.modules, {"ctranslate2": fake_ctranslate2, "faster_whisper": fake_fw}):
+            res = transcribe_local("dummy.wav", model_name="large-v3-turbo")
+
+        self.assertEqual(calls, [("large-v3-turbo", "cuda", "float16"), ("large-v3-turbo", "cpu", "int8")])
+        self.assertEqual(len(res["segments"]), 1)
+        self.assertEqual(res["segments"][0]["text"], "hola")
+
+
 if __name__ == "__main__":
     unittest.main()
