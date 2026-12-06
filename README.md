@@ -23,7 +23,7 @@
 Diseñada bajo una arquitectura **Local-First**, AutoShorts procesa la transcripción de audio de forma 100% local en tu hardware con **faster-whisper (CTranslate2)** sobre GPU NVIDIA CUDA o CPU. Para la inferencia y análisis de momentos virales, ofrece compatibilidad flexible con **LLMs locales (Ollama y LM Studio)** y con la nube mediante **OpenRouter (modelos Free y Paid)** con optimización avanzada de macro-chunks para no saturar tu cuota diaria.
 
 > [!TIP]
-> **Versión Portable Oficial para Windows (Zero-Install):** Para la gran mayoría de usuarios y creadores de contenido, **no es necesario instalar Python, Node.js ni compilar código**. Descarga el archivo [AutoShorts-v3.0.0-windows-x64-portable.zip](https://github.com/jeffd2599/autoshorts/releases) (~180 MB), descomprímelo en cualquier disco o pendrive y ejecuta directamente `AutoShorts.exe`.
+> **Versión Portable Oficial para Windows (Zero-Install):** Para la gran mayoría de usuarios y creadores de contenido, **no es necesario instalar Python, Node.js ni compilar código**. Descarga el archivo [AutoShorts-v3.0.0-windows-x64-portable.zip](https://github.com/jeffd2599/autoshorts/releases) (~1.37 GB con runtime CUDA integrado), descomprímelo en cualquier disco o pendrive y ejecuta directamente `AutoShorts.exe`.
 
 > [!NOTE]
 > **Privacidad y Cero Consumo de Audio:** Toda la transcripción acústica, detección de voz, cálculo de decibelios RMS y renderizado de video con FFmpeg ocurren en tu equipo. Tu archivo de video jamás se sube a internet.
@@ -132,9 +132,10 @@ El motor combina el análisis acústico RMS en segundo plano con la comprensión
   - *Contenido Narrativo y Humor:* Fails cómicos, anécdotas rápidas, debates intensos o explicaciones condensadas.
 - **Detección Acústica en Gameplay Silencioso:** Inyecta etiquetas `[CLUTCH / ACCION ACUSTICA]` analizando decibelios RMS de fondo cuando el jugador se concentra en jugadas tensas sin hablar.
 - **Normalización de Duraciones:** Aplica restricción estricta (`normalize_candidate_duration`) para que un clip de 1 minuto jamás se desborde a 3 o 5 minutos.
-- **Studio Gaming Split 2D & Downscale Blur (v3.0):** Encuadre interactivo libre 2D (Facecam + Gameplay) sobre lienzo vertical 9:16 (`1080x1920`) con fondo difuminado de alto rendimiento (`downscale blur` + `gblur`) en tiempo real.
+- **Studio NLE 3 Zonas & Gaming Split 2D (v3.0):** Editor estilo CapCut/Premiere Pro con monitor amplio, inspector en 1 sola línea y **Timeline NLE persistente** (Jump Cuts click-to-seek + pista BGM); encuadre libre 2D (Facecam + Gameplay) sobre lienzo vertical 9:16 (`1080x1920`) con `Centrar X/Y`, bloqueo de relación de aspecto (`Shift` para libre) y fondo difuminado de alto rendimiento (`downscale blur` + `gblur`).
 - **Audio BGM Drag & Drop y Timeline:** Soporte para pistas de música locales con recorte por rango temporal, mezcla en tiempo real en el preview e integración de audio multi-pista en exportación.
-- **Renderizado VBR 2-Pass Optimizado:** Codificación precisa de dos pases (`pass 1` + `pass 2`) con parámetros unificados y control de tasa de bits optimizado.
+- **Bitrate Original & Renderizado VBR 2-Pass Min/Max:** Detección y persistencia automática del bitrate original (`Original: X Mbps`) con rango configurable (`Mínimo / Objetivo / Máximo` vía `-minrate`, `-b:v`, `-maxrate`, `-bufsize`) y parámetros simétricos entre Pase 1 y Pase 2.
+- **Resiliencia CUDA en `faster-whisper`:** Registro automático de librerías CUDA (`torch/lib`, `ctranslate2`, `nvidia/*/bin`) en Windows con fallback automático a CPU (`int8`) si falla la inferencia GPU.
 - **Segmentación Dinámica Adaptativa:** AutoShorts dimensiona automáticamente los bloques según la ventana de contexto (4k, 8k o 16k tokens) y subdivide por bisección ante desbordamiento de contexto (`exceed_context_size_error`).
 
 ---
@@ -208,7 +209,7 @@ AutoShorts permite refinar el momento detectado antes de mandarlo a exportar:
 
 ## Descarga y Ejecución Portable
 
-1. Descarga el paquete oficial: [AutoShorts-v3.0.0-windows-x64-portable.zip](https://github.com/jeffd2599/autoshorts/releases) (~180 MB).
+1. Descarga el paquete oficial: [AutoShorts-v3.0.0-windows-x64-portable.zip](https://github.com/jeffd2599/autoshorts/releases) (~1.37 GB).
 2. Haz clic derecho y selecciona **Extraer todo...** en la carpeta o disco que desees.
 3. Entra a la carpeta `AutoShorts` y ejecuta directamente `AutoShorts.exe`.
 4. El programa abrirá una ventana de escritorio pura (con `Subsystem = 2`, sin consolas CMD emergentes).
