@@ -329,4 +329,6 @@ Si devuelve `1` o más, la aceleración CUDA está plenamente activa. En caso co
 
 ## Créditos y Licencia
 
+Este proyecto es un **fork y evolución integral** del repositorio original [JayWebtech/autoshorts](https://github.com/JayWebtech/autoshorts), cuyo backend fue completamente reescrito y migrado de Rust/Tauri a **Python 3 + PyWebView**.
+
 Este software se distribuye bajo los términos de la **Licencia MIT**. Consulta el archivo [LICENSE](LICENSE) para más información.
